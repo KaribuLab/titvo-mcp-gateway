@@ -419,7 +419,7 @@ cuando hay un push a la rama `staging` (o a mano con `workflow_dispatch`). Es un
 - `AWS_STAGE=staging`: los recursos quedan como `*-staging` y leen `/tvo/security-scan/staging/infra/...`.
 - Imagen: repositorio ECR `tvo-mcp-gateway-ecr-staging` en `us-east-1`, tags `latest` y SHA.
 
-Usa los mismos secretos de organización que producción: `AWS_TITVO_BATCH_ROLE_TO_ASSUME` (rol OIDC) y
+Usa los mismos secretos de organización que producción: `AWS_TITVO_ECS_ROLE_TO_ASSUME` (rol OIDC `karibulabs-github-actions-ecs-role`; el rol batch no tiene permisos de ECS) y
 `AWS_TITVO_ACCOUNT_ID`. Requiere que la infraestructura base de staging ya esté desplegada.
 
 
