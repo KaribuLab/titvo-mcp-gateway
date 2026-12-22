@@ -1,0 +1,83 @@
+# Despliega el MCP Gateway (ECS) en el ambiente staging (us-east-1) desde la rama staging.
+# Publica la imagen en el ECR de staging y aplica aws/ (cloudwatch, ecr, ecs) con AWS_STAGE=staging.
+# Requiere que el state viva en tvo-mcp-gateway-<region>-<cuenta> (ver serverless.hcl): con el
+# bucket fijo anterior, staging habria compartido el state de produccion.
+name: Deploy to staging with Terragrunt
+
+on:
+  push:
+    branches: [staging]
+  workflow_dispatch:
+
+env:
+  AWS_REGION: us-east-1
+  AWS_STAGE: staging
+  ECR_REPOSITORY: tvo-mcp-gateway-ecr-staging
+  IMAGE_TAG: ${{ github.sha }}
+
+concurrency:
+  group: titvo-mcp-gateway-staging
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Test
+        run: npm test
+
+      - name: Configure AWS credentials
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ secrets.AWS_TITVO_BATCH_ROLE_TO_ASSUME }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Apply ECR
+        uses: gruntwork-io/terragrunt-action@v2
+        with:
+          tf_version: "1.9.8"
+          tg_version: "0.69.1"
+          tg_dir: "aws/ecr"
+          tg_command: "apply --terragrunt-non-interactive -auto-approve"
+        env:
+          AWS_ACCOUNT_ID: ${{ secrets.AWS_TITVO_ACCOUNT_ID }}
+
+      - name: Log in to Amazon ECR
+        id: login-ecr
+        uses: aws-actions/amazon-ecr-login@v2
+
+      - name: Build and push image
+        env:
+          ECR_REGISTRY: ${{ steps.login-ecr.outputs.registry }}
+        run: |
+          set -euo pipefail
+          image="${ECR_REGISTRY}/${ECR_REPOSITORY}"
+          docker build --platform linux/amd64 --tag "${image}:${IMAGE_TAG}" --tag "${image}:latest" .
+          docker push "${image}:${IMAGE_TAG}"
+          docker push "${image}:latest"
+
+      # aws/ecs toma el tag de GITHUB_SHA (definido por GitHub Actions), el mismo que IMAGE_TAG.
+      - name: Apply Terragrunt
+        uses: gruntwork-io/terragrunt-action@v2
+        with:
+          tf_version: "1.9.8"
+          tg_version: "0.69.1"
+          tg_dir: "aws"
+          tg_command: "run-all apply --terragrunt-non-interactive -auto-approve"
+        env:
+          AWS_ACCOUNT_ID: ${{ secrets.AWS_TITVO_ACCOUNT_ID }}
