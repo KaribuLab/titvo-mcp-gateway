@@ -408,3 +408,32 @@ Para preguntas, sugerencias o reportar issues, por favor abre un issue en GitHub
 ---
 
 **Nota**: Este proyecto está en desarrollo activo. Las APIs pueden cambiar.
+
+## Despliegue a staging
+
+El workflow `.github/workflows/deploy-to-staging.yml` despliega el componente en el ambiente staging
+cuando hay un push a la rama `staging` (o a mano con `workflow_dispatch`). Es una copia de
+`deploy-to-aws.yml` (producción, `main`); sólo cambian:
+
+- `AWS_REGION=us-east-1` (producción: `us-east-2`).
+- `AWS_STAGE=staging`: los recursos quedan como `*-staging` y leen `/tvo/security-scan/staging/infra/...`.
+- Imagen: repositorio ECR `tvo-mcp-gateway-ecr-staging` en `us-east-1`, tags `latest` y SHA.
+
+Usa los mismos secretos de organización que producción: `AWS_TITVO_ECS_ROLE_TO_ASSUME` (rol OIDC `karibulabs-github-actions-ecs-role`; el rol batch no tiene permisos de ECS) y
+`AWS_TITVO_ACCOUNT_ID`. Requiere que la infraestructura base de staging ya esté desplegada.
+
+
+### Bucket de state
+
+El state de Terraform vive en `tvo-mcp-gateway-<region>-<cuenta>` (por ejemplo,
+`tvo-mcp-gateway-us-east-2-<cuenta>` para producción). Hasta diciembre de 2026 el bucket era fijo
+(`tvo-mcp-tfstate-gateway`), sin región ni stage en la ruta, por lo que staging habría leído el state de
+producción. Antes del próximo despliegue de producción hay que copiar el state:
+
+```bash
+aws s3 sync s3://tvo-mcp-tfstate-gateway s3://tvo-mcp-gateway-us-east-2-<cuenta> --region us-east-2
+AWS_REGION=us-east-2 AWS_STAGE=prod AWS_ACCOUNT_ID=<cuenta> terragrunt run --all --working-dir aws plan  # sin cambios
+```
+
+El bucket nuevo y su tabla `tvo-mcp-gateway-us-east-2-<cuenta>-tfstate-lock` se crean con
+`terragrunt ... --backend-bootstrap` o a mano. El bucket viejo se conserva como respaldo.
